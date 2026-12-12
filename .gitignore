@@ -1,0 +1,11 @@
+# Submission and development artifacts
+log.txt
+output.csv
+code.zip
+chat_transcript.zip
+agent-trace/
+agent-trace.zip
+submission-stage/
+_tmp_*
+__pycache__/
+*.pyc
