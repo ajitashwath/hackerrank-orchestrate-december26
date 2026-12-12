@@ -30,7 +30,12 @@ Other useful flags: `--requests dataset/sample_marketing_requests.csv`,
    future `settles_on` stays `pending`; a null numerator is never zero. Pool the
    reviewed cohort for the secondary rate and apply the request operator/limit.
    Cost per outcome, net contribution (outcomes × value − spend) and confirmed
-   outcome counts follow the request objective.
+   outcome counts follow the request objective. When the request offers
+   full-budget alternatives, the signed per-order contribution comes from the
+   `ad_limits` terms text and the reservation price from the ad cap. Projected
+   outcomes are the reservation price times the ad's historical outcomes per
+   ad dollar, rounded down; net value subtracts the incentive and the
+   reservation price.
 3. **Allocate** (`agent/planner.py`). Rank pairs that are in an eligible scope,
    have a confirmed primary metric and pass the secondary limit. Fill greedily
    up to the scope cap, the ad-specific cap and the budget. The rest stays in

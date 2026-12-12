@@ -52,6 +52,9 @@ class PairEvidence:
     ad_cap_usd: float | None = None
     scope_cap_usd: float | None = None
     eligible: bool = False
+    booking_price_usd: float | None = None
+    contribution_per_order: float | None = None
+    projected_outcomes: int | None = None
 
     @property
     def primary_ok(self) -> bool:
@@ -77,6 +80,27 @@ def unit_values(req: dict) -> tuple[float | None, dict[str, float]]:
     for m in single.finditer(question):
         mapping.setdefault(m.group(2), float(m.group(1)))
     return column, mapping
+
+
+CONTRIBUTION_RE = re.compile(
+    r"Contribution is \$(\d+(?:\.\d+)?) per qualifying order", re.I
+)
+
+
+def signed_contribution(store: DataStore, scope_id: str, ad_id: str, as_of: str):
+    """Signed per-order contribution stated in the ad-limit terms at the cutoff."""
+    best = None
+    for lim in store.ad_limits_by_scope.get(scope_id, []):
+        if lim["ad_id"] != ad_id or lim["reported_on"] > as_of:
+            continue
+        if (lim["effective_on"] or "") > as_of:
+            continue
+        m = CONTRIBUTION_RE.search(lim["reason"] or "")
+        if not m:
+            continue
+        if best is None or (lim["effective_on"] or "") >= (best[1]["effective_on"] or ""):
+            best = (float(m.group(1)), lim)
+    return best
 
 
 def _num(v):
@@ -155,6 +179,12 @@ def build_pairs(store: DataStore, req: dict) -> list[PairEvidence]:
         else:
             pair.primary_unit = "USD"
 
+        # ---- ad-specific spend cap --------------------------------------------
+        unit_for_cap = pair.primary_value if objective == "cost_per_outcome" else None
+        cap, limit_row = store.scope_limit_usd(scope_id, ad_id, as_of, unit_for_cap)
+        pair.ad_cap_usd = cap
+        pair.ad_limit_id = limit_row["limit_id"] if limit_row else None
+
         if pending:
             pair.primary_status = "partial_window" if pair.qualifying_outcomes else "pending"
         if not pending:
@@ -171,8 +201,24 @@ def build_pairs(store: DataStore, req: dict) -> list[PairEvidence]:
                     pair.primary_value = round(pair.qualifying_outcomes * value - resolved_spend, 2)
                     pair.primary_status = "confirmed"
                 else:
-                    pair.primary_value = None
-                    pair.primary_status = "unavailable"
+                    # Full-booking alternatives state their contribution in the ad-limit
+                    # terms. Project the booking's whole outcomes from the ad's history,
+                    # subtract the incentive, then the reservation price.
+                    terms = signed_contribution(store, scope_id, ad_id, as_of)
+                    cap_usd, _ = store.scope_limit_usd(scope_id, ad_id, as_of, None)
+                    price = cap_usd if cap_usd is not None else (pair.scope_cap_usd or _num(req.get("budget_usd")))
+                    if terms and price and pair.spend_usd > 0 and pair.outcome_reports:
+                        contribution, _lim = terms
+                        incentive = _num(req.get("incentive_cost_usd")) or 0.0
+                        projected = int(price * pair.qualifying_outcomes / pair.spend_usd)
+                        pair.booking_price_usd = float(price)
+                        pair.contribution_per_order = contribution
+                        pair.projected_outcomes = projected
+                        pair.primary_value = round(projected * (contribution - incentive) - float(price), 2)
+                        pair.primary_status = "confirmed"
+                    else:
+                        pair.primary_value = None
+                        pair.primary_status = "unavailable"
             else:  # max_confirmed_outcomes
                 if pair.outcome_reports:
                     pair.primary_value = float(pair.qualifying_outcomes)
@@ -219,12 +265,6 @@ def build_pairs(store: DataStore, req: dict) -> list[PairEvidence]:
             pair.secondary_value = None
             pair.secondary_status = "unavailable"
             pair.meets_limit = None
-
-        # ---- ad-specific spend cap --------------------------------------------
-        unit_for_cap = pair.primary_value if objective == "cost_per_outcome" else None
-        cap, limit_row = store.scope_limit_usd(scope_id, ad_id, as_of, unit_for_cap)
-        pair.ad_cap_usd = cap
-        pair.ad_limit_id = limit_row["limit_id"] if limit_row else None
 
         pairs.append(pair)
 

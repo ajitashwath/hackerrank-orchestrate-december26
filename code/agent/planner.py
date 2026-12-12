@@ -21,7 +21,14 @@ def _num(v):
 def allocate(pairs: list[PairEvidence], budget: float, objective: str) -> tuple[list[dict], float]:
     """Greedy fill of the best eligible pairs up to scope, ad and budget caps."""
     ordered = sorted(
-        [p for p in pairs if p.eligible and p.primary_ok and p.secondary_ok],
+        [
+            p
+            for p in pairs
+            if p.eligible
+            and p.primary_ok
+            and p.secondary_ok
+            and (objective != "net_value" or (p.primary_value or 0) > 0)
+        ],
         key=lambda p: sort_key(p, objective),
     )
     used_scope: dict[str, float] = defaultdict(float)
@@ -289,7 +296,15 @@ def build_rationale(req, pairs, allocations, unallocated, recs, comparisons) -> 
         failing = [p for p in pairs if p.eligible and p.secondary_status == "confirmed" and p.meets_limit is False]
         pending = [p for p in pairs if p.secondary_status != "confirmed" or not p.primary_ok]
         has_stated_value = bool(req.get("outcome_value_usd")) or "per qualifying unit" in req["question"].lower()
-        if req["objective"] == "net_value" and not has_stated_value:
+        booked = [p for p in pairs if p.booking_price_usd is not None]
+        if req["objective"] == "net_value" and booked:
+            detail = "; ".join(
+                f"{p.ad_id} projects ${p.primary_value:.2f} from {p.projected_outcomes} orders against a "
+                f"${p.booking_price_usd:.0f} reservation"
+                for p in sorted(booked, key=lambda p: -(p.primary_value or 0))
+            )
+            reason = f"neither reservation offers positive net value ({detail})"
+        elif req["objective"] == "net_value" and not has_stated_value:
             reason = (
                 "the sources do not state a signed per-order contribution, so no positive net value can be shown"
             )
@@ -311,10 +326,21 @@ def build_rationale(req, pairs, allocations, unallocated, recs, comparisons) -> 
         if p is None:
             continue
         metric = f"${p.primary_value:.2f}" if p.primary_unit == "USD" else f"{p.primary_value:g}"
-        parts.append(
-            f"${alloc['allocation_usd']} to {p.ad_id} in {p.scope.get('region') or p.scope['country']} "
-            f"({metric} {p.primary_name}, {p.secondary_value}% {p.secondary_name} within the {p.limit:g}% limit)"
-        )
+        if p.projected_outcomes is not None:
+            incentive = _num(req.get("incentive_cost_usd")) or 0.0
+            detail = (
+                f"${alloc['allocation_usd']} to {p.ad_id} in {p.scope.get('region') or p.scope['country']} "
+                f"({metric} net value: {p.projected_outcomes} projected qualifying orders at "
+                f"${p.contribution_per_order:.2f} signed contribution less the ${incentive:.2f} incentive, "
+                f"against the ${p.booking_price_usd:.0f} reservation; {p.secondary_value}% {p.secondary_name} "
+                f"within the {p.limit:g}% limit)"
+            )
+        else:
+            detail = (
+                f"${alloc['allocation_usd']} to {p.ad_id} in {p.scope.get('region') or p.scope['country']} "
+                f"({metric} {p.primary_name}, {p.secondary_value}% {p.secondary_name} within the {p.limit:g}% limit)"
+            )
+        parts.append(detail)
     text = "Fund " + "; ".join(parts) + "."
     if unallocated >= 1:
         text += f" ${unallocated:.0f} stays unallocated because the eligible scope and ad caps bind."
