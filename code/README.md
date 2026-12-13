@@ -20,6 +20,10 @@ The run reads `dataset/` and writes:
 Other useful flags: `--requests dataset/sample_marketing_requests.csv`,
 `--out /tmp/sample.csv`, `--limit 10`.
 
+`main.py` looks for `dataset/` beside the repository root first, then beside
+`main.py` itself. The same command therefore also works when `code.zip` is
+unzipped on its own next to a `dataset/` folder.
+
 ## How the agent works
 
 1. **Retrieve** (`agent/data.py`). Load the requests, scopes, ads, deliveries,
@@ -54,10 +58,17 @@ Other useful flags: `--requests dataset/sample_marketing_requests.csv`,
    deliveries, the outcome and secondary report IDs, ad limits and the creative
    or comparison records used.
 
+`python code/main.py` is the single generation path: it reads the dataset, runs
+the whole pipeline and writes `output.csv`. The evaluator is a second, optional
+check on the file that path produced.
+
 The evaluator (`agent/evaluator.py`) independently rebuilds the metrics and
 checks header, case coverage, budget reconciliation, scope eligibility,
 scope and ad caps, secondary-limit compliance, metric values, citation IDs and
-comparison structure. Verdicts are written per case.
+comparison structure. For each full-booking projection it also rebuilds the
+ad's own spend and outcome totals from the raw delivery rows and recomputes the
+projection, so a scope total cannot pass the check. Verdicts are written per
+case.
 
 ## Reproducibility
 

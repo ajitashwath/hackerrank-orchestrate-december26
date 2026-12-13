@@ -28,6 +28,26 @@ def _num(v):
         return None
 
 
+def _own_history(store: DataStore, req: dict, ad_id: str, scope_id: str) -> tuple[float, int]:
+    """Spend and outcomes from this ad's own deliveries, rebuilt from the raw rows."""
+    spend = 0.0
+    outcomes = 0
+    for d in store.deliveries_by_scope.get(scope_id, []):
+        if d["ad_id"] != ad_id or d["delivery_date"] > req["as_of"]:
+            continue
+        best = None
+        for r in store.outcomes_by_delivery.get(d["delivery_id"], []):
+            if r["event"] != req["success_event"] or r["reported_on"] > req["as_of"]:
+                continue
+            if best is None or r["reported_on"] >= best["reported_on"]:
+                best = r
+        if best is None or best["count"] is None:
+            continue
+        spend += d["spend_usd"]
+        outcomes += int(best["count"])
+    return round(spend, 2), outcomes
+
+
 def _known_source_ids(store: DataStore) -> set[str]:
     ids = set(store.delivery_by_id) | set(store.ads) | set(store.scope_by_id)
     ids |= set(store.ad_limit_by_id)
@@ -97,6 +117,25 @@ def evaluate_case(store: DataStore, req: dict, plan: dict, known_ids: set[str]) 
         pair = pairs.get((alloc["ad_variant_id"], alloc["scope"]["scope_id"]))
         if pair and pair.ad_cap_usd is not None and (alloc["allocation_usd"] or 0) > pair.ad_cap_usd + 0.01:
             problems.append(f"{pair.ad_id} over its ad-specific cap")
+
+    # Full-booking projections must come from the ad's own history, never a scope total.
+    for pair in pairs.values():
+        if pair.projected_outcomes is None or pair.booking_price_usd is None:
+            continue
+        own_spend, own_outcomes = _own_history(store, req, pair.ad_id, pair.scope_id)
+        if own_spend <= 0 or own_outcomes <= 0:
+            problems.append(f"projection for {pair.ad_id} has no own history")
+            continue
+        expected = int(pair.booking_price_usd * own_outcomes / own_spend)
+        if (
+            expected != pair.projected_outcomes
+            or abs(own_spend - pair.spend_usd) > 0.01
+            or own_outcomes != pair.qualifying_outcomes
+        ):
+            problems.append(
+                f"projection for {pair.ad_id} in {pair.scope_id} does not use its own "
+                f"${own_spend:.2f} spend and {own_outcomes} outcomes"
+            )
 
     for metric in plan["decision_metrics_json"]:
         key = (metric.get("ad_variant_id"), (metric.get("scope") or {}).get("scope_id"))

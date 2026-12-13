@@ -8,7 +8,7 @@ primary/secondary values against the source records, citation IDs, and compariso
 - PASS: 500
 - PASS WITH NOTES: 0
 - FAIL: 0
-- Runtime: 2.5s
+- Runtime: 1.7s
 
 ## Verdicts
 

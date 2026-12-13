@@ -330,7 +330,8 @@ def build_rationale(req, pairs, allocations, unallocated, recs, comparisons) -> 
             incentive = _num(req.get("incentive_cost_usd")) or 0.0
             detail = (
                 f"${alloc['allocation_usd']} to {p.ad_id} in {p.scope.get('region') or p.scope['country']} "
-                f"({metric} net value: {p.projected_outcomes} projected qualifying orders at "
+                f"({metric} net value: {p.projected_outcomes} projected qualifying orders from this ad's "
+                f"own ${p.spend_usd:.2f} spend and {p.qualifying_outcomes} qualifying orders, at "
                 f"${p.contribution_per_order:.2f} signed contribution less the ${incentive:.2f} incentive, "
                 f"against the ${p.booking_price_usd:.0f} reservation; {p.secondary_value}% {p.secondary_name} "
                 f"within the {p.limit:g}% limit)"

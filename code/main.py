@@ -20,13 +20,27 @@ from agent.evaluator import HEADER, evaluate_case, write_reports
 from agent.planner import plan_case
 
 
+def _default_dataset(here: str) -> str:
+    """Find the kickoff data beside the repo root or beside this file."""
+    for base in (os.path.dirname(here), here):
+        candidate = os.path.join(base, "dataset")
+        if os.path.isdir(candidate):
+            return candidate
+    return os.path.join(os.path.dirname(here), "dataset")
+
+
 def main() -> int:
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.dirname(here)
+    dataset = _default_dataset(here)
+    beside_repo = dataset == os.path.join(root, "dataset")
     parser = argparse.ArgumentParser(description="Build campaign allocation plans for the scored requests.")
-    parser.add_argument("--dataset", default=os.path.join(root, "dataset"))
+    parser.add_argument("--dataset", default=dataset)
     parser.add_argument("--requests", default=None, help="Request CSV (defaults to dataset/marketing_requests.csv)")
-    parser.add_argument("--out", default=os.path.join(root, "output.csv"))
-    parser.add_argument("--eval-dir", default=os.path.join(root, "code", "evaluation"))
+    out_dir = root if beside_repo else here
+    eval_dir = os.path.join(root, "code", "evaluation") if beside_repo else os.path.join(here, "evaluation")
+    parser.add_argument("--out", default=os.path.join(out_dir, "output.csv"))
+    parser.add_argument("--eval-dir", default=eval_dir)
     parser.add_argument("--limit", type=int, default=0)
     args = parser.parse_args()
 
